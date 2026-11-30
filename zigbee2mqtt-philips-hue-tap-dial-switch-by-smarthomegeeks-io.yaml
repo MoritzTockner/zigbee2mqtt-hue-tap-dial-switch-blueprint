@@ -1,9 +1,19 @@
+# Fork by Moritz of the SmartHomeGeeks.io blueprint (see source_url below).
+# Extension vs. upstream: optional "Disable double-tap" and "Disable hold"
+# inputs. Disable double-tap alone fires single on release without the
+# 250 ms wait (hold still works). Both enabled fires single on press
+# (not release) and disables double press and hold. Both disabled
+# (default) is identical to upstream. Rotation is unchanged either way.
 blueprint:
-  name: Zigbee2MQTT - Philips Hue Tap Dial Switch by SmartHomeGeeks.io
-  author: SmartHomeGeeks.io
+  name: Zigbee2MQTT - Philips Hue Tap Dial Switch by SmartHomeGeeks.io (Optional Low-Latency Fork)
+  author: SmartHomeGeeks.io (fork by Moritz)
   description: Integrate Philips Hue Tap Dial Switch into Home Assistant to create
     a powerful remote control, supporting single tap, double tap, hold, and conditional
-    rotate functionality. <br><br> **For more information, visit:** [SmartHomeGeeks.io](https://smarthomegeeks.io/hue-tap-dial-switch/)
+    rotate functionality. This fork adds optional Disable double-tap and
+    Disable hold inputs for lower latency. Single press fires on press
+    only when both are enabled. When both are disabled (default),
+    behaviour is identical to upstream.
+    <br><br> Original by [SmartHomeGeeks.io](https://smarthomegeeks.io/hue-tap-dial-switch/)
   domain: automation
   input:
     mqtt_topic:
@@ -34,6 +44,25 @@ blueprint:
           - input_text
           multiple: false
           reorder: false
+    disable_double_tap:
+      name: Disable double-tap (low latency)
+      description: When enabled, double press is disabled and the 250 ms
+        wait and the 1 s counter window are skipped. Single press then
+        fires on release, or on press if Disable hold is also enabled.
+        Double press is then treated as two single presses. When disabled
+        (default), behaviour is identical to upstream.
+      default: false
+      selector:
+        boolean:
+    disable_hold:
+      name: Disable hold
+      description: When enabled, hold actions will not run. Single press
+        fires on press instead of release only if Disable double-tap is
+        also enabled. When only Disable hold is enabled, single still
+        fires on release. When disabled (default), hold works as upstream.
+      default: false
+      selector:
+        boolean:
     button_1_single_press:
       name: Button 1 Single Press
       default: []
@@ -149,6 +178,8 @@ action:
 - variables:
     input_text_var: !input last_pressed
     counter_var: !input tap_counter
+    disable_double_var: !input disable_double_tap
+    disable_hold_var: !input disable_hold
 - choose:
   - conditions:
     - condition: template
@@ -170,18 +201,48 @@ action:
           | regex_replace(find=''[^1-4]'', replace='''') }}'
       target:
         entity_id: '{{ input_text_var }}'
+    - if:
+      - condition: template
+        value_template: '{{ disable_double_var and disable_hold_var }}'
+      then:
+      - choose:
+        - conditions:
+          - condition: template
+            value_template: '{{ ''action'' in trigger.payload_json and trigger.payload_json.action
+              == ''button_1_press'' }}'
+          sequence: !input button_1_single_press
+        - conditions:
+          - condition: template
+            value_template: '{{ ''action'' in trigger.payload_json and trigger.payload_json.action
+              == ''button_2_press'' }}'
+          sequence: !input button_2_single_press
+        - conditions:
+          - condition: template
+            value_template: '{{ ''action'' in trigger.payload_json and trigger.payload_json.action
+              == ''button_3_press'' }}'
+          sequence: !input button_3_single_press
+        - conditions:
+          - condition: template
+            value_template: '{{ ''action'' in trigger.payload_json and trigger.payload_json.action
+              == ''button_4_press'' }}'
+          sequence: !input button_4_single_press
     - service: counter.increment
       target:
         entity_id: '{{ counter_var }}'
-    - delay:
-        seconds: 1
+    - if:
+      - condition: template
+        value_template: '{{ not disable_double_var }}'
+      then:
+      - delay:
+          seconds: 1
     - service: counter.reset
       target:
         entity_id: '{{ counter_var }}'
   - conditions:
     - condition: template
       value_template: '{{ ''action'' in trigger.payload_json and trigger.payload_json.action
-        is match(''button_[1-4]_press_release'') and states(counter_var) > ''1'' }}'
+        is match(''button_[1-4]_press_release'') and states(counter_var) > ''1''
+        and not disable_double_var }}'
     sequence:
     - choose:
       - conditions:
@@ -208,7 +269,7 @@ action:
   - if:
     - condition: template
       value_template: '{{ ''action'' in trigger.payload_json and trigger.payload_json.action
-        is match(''button_[1-4]_press_release'') }}'
+        is match(''button_[1-4]_press_release'') and not disable_double_var }}'
     then:
     - delay:
         milliseconds: 250
@@ -285,40 +346,40 @@ action:
     - conditions:
       - condition: template
         value_template: '{{ ''action'' in trigger.payload_json and trigger.payload_json.action
-          == ''button_1_press_release'' }}'
+          == ''button_1_press_release'' and not (disable_double_var and disable_hold_var) }}'
       sequence: !input button_1_single_press
     - conditions:
       - condition: template
         value_template: '{{ ''action'' in trigger.payload_json and trigger.payload_json.action
-          == ''button_1_hold'' }}'
+          == ''button_1_hold'' and not disable_hold_var }}'
       sequence: !input button_1_hold
     - conditions:
       - condition: template
         value_template: '{{ ''action'' in trigger.payload_json and trigger.payload_json.action
-          == ''button_2_press_release'' }}'
+          == ''button_2_press_release'' and not (disable_double_var and disable_hold_var) }}'
       sequence: !input button_2_single_press
     - conditions:
       - condition: template
         value_template: '{{ ''action'' in trigger.payload_json and trigger.payload_json.action
-          == ''button_2_hold'' }}'
+          == ''button_2_hold'' and not disable_hold_var }}'
       sequence: !input button_2_hold
     - conditions:
       - condition: template
         value_template: '{{ ''action'' in trigger.payload_json and trigger.payload_json.action
-          == ''button_3_press_release'' }}'
+          == ''button_3_press_release'' and not (disable_double_var and disable_hold_var) }}'
       sequence: !input button_3_single_press
     - conditions:
       - condition: template
         value_template: '{{ ''action'' in trigger.payload_json and trigger.payload_json.action
-          == ''button_3_hold'' }}'
+          == ''button_3_hold'' and not disable_hold_var }}'
       sequence: !input button_3_hold
     - conditions:
       - condition: template
         value_template: '{{ ''action'' in trigger.payload_json and trigger.payload_json.action
-          == ''button_4_press_release'' }}'
+          == ''button_4_press_release'' and not (disable_double_var and disable_hold_var) }}'
       sequence: !input button_4_single_press
     - conditions:
       - condition: template
         value_template: '{{ ''action'' in trigger.payload_json and trigger.payload_json.action
-          == ''button_4_hold'' }}'
+          == ''button_4_hold'' and not disable_hold_var }}'
       sequence: !input button_4_hold

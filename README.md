@@ -33,11 +33,45 @@ In the table, `on` = feature **enabled**, `off` = feature **disabled**
 | Double press | Separate configurable action | Disabled — a double tap is two single presses (on release) | Separate configurable action | Disabled — a double tap is two single presses (on press) |
 | Hold | Configurable action, no single press before it | Still works as upstream (no single press before it) | Disabled — hold actions never run | Disabled — hold actions never run |
 | Counter window / 250 ms wait | Active (1 s / 250 ms) | Skipped | Active (1 s / 250 ms) | Skipped |
-| Dial rotation | Dims the device selected by the last-pressed button | Unchanged | Unchanged | Unchanged (last-pressed button is still recorded on `button_X_press`) |
+| Dial rotation | Dims the device selected by the last-pressed button | Triggers once per brightness step (was twice via `dial_rotate_*`); `action_step` exposed, see below | Same | Same |
 
 The counter helper is still a required blueprint input (for compatibility
 with the upstream input schema), even though no double-press detection
 depends on it when double-tap is off.
+
+### Rotation: constant transition, capped step size (recommended)
+
+Rotation now triggers on `brightness_step_up` / `brightness_step_down`
+(once per dial step, instead of twice via `dial_rotate_*`), and the
+blueprint exposes `action_step` — the step size of that rotation
+(0–255) — to rotation actions. Fixed step actions (e.g.
+`brightness_step_pct: 20, transition: 0.3`) keep working, but they ignore
+how far you actually turned.
+
+The recommended rotation setup keeps the transition **constant**
+(0.3 s, as before) and varies the rate with the step size, with the
+brightness delta **capped** (60/255 ≈ 24% below) so a large flick cannot
+produce a single flash-like jump. Small turns fade gently, large turns
+reach their target within the same 0.3 s (higher rate), and each command
+frees the bulb quickly so queued steps drain instead of backing up.
+Use `action_step` in your rotation actions, e.g. clockwise:
+
+```yaml
+- action: light.turn_on
+  target:
+    entity_id: light.YOUR_LIGHT
+  data:
+    brightness: >
+      {{ [0, [255, (state_attr('light.YOUR_LIGHT', 'brightness') | int(0)) + ([action_step, 60] | min)] | min] | max }}
+    transition: 0.3
+```
+
+and counter-clockwise with `- ([action_step, 60] | min)` instead of
+`+ ([action_step, 60] | min)`. Adjust the cap (60) and transition (0.3)
+to taste: a lower cap means more, smaller commands per turn; a higher
+cap means fewer, more abrupt ones. (The alternative — scaling the
+transition with the step for a constant rate — reaches large targets
+more slowly and is not recommended here.)
 
 ## Requirements
 

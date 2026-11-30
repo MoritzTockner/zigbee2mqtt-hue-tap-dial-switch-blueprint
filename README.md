@@ -39,7 +39,7 @@ The counter helper is still a required blueprint input (for compatibility
 with the upstream input schema), even though no double-press detection
 depends on it when double-tap is off.
 
-### Rotation: constant transition, capped step size (recommended)
+### Rotation: step size, floored transition (recommended)
 
 Rotation now triggers on `brightness_step_up` / `brightness_step_down`
 (once per dial step, instead of twice via `dial_rotate_*`), and the
@@ -48,13 +48,15 @@ blueprint exposes `action_step` — the step size of that rotation
 `brightness_step_pct: 20, transition: 0.3`) keep working, but they ignore
 how far you actually turned.
 
-The recommended rotation setup keeps the transition **constant**
-(0.3 s, as before) and varies the rate with the step size, with the
-brightness delta **capped** (60/255 ≈ 24% below) so a large flick cannot
-produce a single flash-like jump. Small turns fade gently, large turns
-reach their target within the same 0.3 s (higher rate), and each command
-frees the bulb quickly so queued steps drain instead of backing up.
-Use `action_step` in your rotation actions, e.g. clockwise:
+The recommended rotation setup uses the **full** `action_step` as the
+brightness delta (so brightness faithfully tracks total dial distance)
+and keeps the transition **floored at 0.3 s**, scaling it with the step
+size above that and capping it at 1 s — a constant rate of about
+⅔ full-range per second. The floor matters: without it, small steps
+would get a near-instant transition and the bulb's discrete commands
+would show as visible steps; with it, every step fades for at least
+0.3 s, bridging the gap to the next command. Use `action_step` in your
+rotation actions, e.g. clockwise:
 
 ```yaml
 - action: light.turn_on
@@ -62,16 +64,14 @@ Use `action_step` in your rotation actions, e.g. clockwise:
     entity_id: light.YOUR_LIGHT
   data:
     brightness: >
-      {{ [0, [255, (state_attr('light.YOUR_LIGHT', 'brightness') | int(0)) + ([action_step, 60] | min)] | min] | max }}
-    transition: 0.3
+      {{ [0, [255, (state_attr('light.YOUR_LIGHT', 'brightness') | int(0)) + action_step] | min] | max }}
+    transition: "{{ ([[action_step / 255 * 1.5, 0.3] | max, 1.0] | min) | round(2) }}"
 ```
 
-and counter-clockwise with `- ([action_step, 60] | min)` instead of
-`+ ([action_step, 60] | min)`. Adjust the cap (60) and transition (0.3)
-to taste: a lower cap means more, smaller commands per turn; a higher
-cap means fewer, more abrupt ones. (The alternative — scaling the
-transition with the step for a constant rate — reaches large targets
-more slowly and is not recommended here.)
+and counter-clockwise with `- action_step` instead of `+ action_step`.
+A typical step of ~51 then gets 0.3 s (as before), a step of 147 gets
+~0.86 s, and 255 is capped at 1 s. Adjust the floor (0.3) and the cap
+on transition (1.0) to taste.
 
 ## Requirements
 

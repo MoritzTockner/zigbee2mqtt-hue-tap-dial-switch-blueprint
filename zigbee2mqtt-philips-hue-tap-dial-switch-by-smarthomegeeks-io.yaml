@@ -172,15 +172,19 @@ blueprint:
         action: {}
   source_url: https://community.home-assistant.io/t/zigbee2mqtt-philips-hue-tap-dial-switch-by-smarthomegeeks-io/696229
 mode: parallel
-max: 10
+max: 50
 max_exceeded: silent
 trigger:
 - platform: mqtt
   topic: !input mqtt_topic
 condition:
 - condition: template
-  value_template: '{{ ''action'' in trigger.payload_json and trigger.payload_json.action
-    != '''' }}'
+  value_template: >-
+    {{ trigger.payload_json is defined
+       and trigger.payload_json is mapping
+       and trigger.payload_json.action is defined
+       and trigger.payload_json.action is string
+       and trigger.payload_json.action != '' }}
 action:
 - variables:
     input_text_var: !input last_pressed
